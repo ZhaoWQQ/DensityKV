@@ -182,11 +182,19 @@ class DensityLimitedKVBank(nn.Module):
             counts=self.counts,
         )
 
+    def _density_contribution_inplace(
+        self, squared_distance: torch.Tensor
+    ) -> torch.Tensor:
+        squared_distance.div_(self.config.density_scale**2)
+        squared_distance.add_(self.config.riesz_eps)
+        if self.config.riesz_power == 2.0:
+            squared_distance.square_()
+        elif self.config.riesz_power != 1.0:
+            squared_distance.pow_(self.config.riesz_power)
+        return squared_distance.reciprocal_()
+
     def _density_contribution(self, squared_distance: torch.Tensor) -> torch.Tensor:
-        normalized = squared_distance.float() / (self.config.density_scale**2)
-        return 1.0 / (self.config.riesz_eps + normalized).pow(
-            self.config.riesz_power
-        )
+        return self._density_contribution_inplace(squared_distance.float().clone())
 
     def _density_sum(
         self,
@@ -236,11 +244,21 @@ class DensityLimitedKVBank(nn.Module):
         return contribution.sum(dim=-1)
 
     @staticmethod
-    def _squared_l2(query_gnd: torch.Tensor, key_gmd: torch.Tensor) -> torch.Tensor:
+    def _squared_l2(
+        query_gnd: torch.Tensor,
+        key_gmd: torch.Tensor,
+        *,
+        query_norm: torch.Tensor | None = None,
+        key_norm: torch.Tensor | None = None,
+    ) -> torch.Tensor:
         dot = torch.bmm(query_gnd, key_gmd.transpose(1, 2))
-        query_norm = query_gnd.float().square().sum(dim=-1, keepdim=True)
-        key_norm = key_gmd.float().square().sum(dim=-1).unsqueeze(1)
-        return (query_norm + key_norm - 2.0 * dot.float()).clamp_min_(0.0)
+        if query_norm is None:
+            query_norm = query_gnd.float().square().sum(dim=-1, keepdim=True)
+        if key_norm is None:
+            key_norm = key_gmd.float().square().sum(dim=-1).unsqueeze(1)
+        distances = query_norm + key_norm
+        distances.add_(dot, alpha=-2.0)
+        return distances.clamp_min_(0.0)
 
     def _prepare_inputs(
         self,
@@ -285,10 +303,17 @@ class DensityLimitedKVBank(nn.Module):
             device=self.device,
             dtype=torch.float32,
         )
+        key_norms = keys_gld.float().square().sum(dim=-1)
+        key_norm_row = key_norms.unsqueeze(1)
         chunk_size = min(self.config.work_chunk_size, length)
         for start in range(0, length, chunk_size):
             end = min(start + chunk_size, length)
-            distances = self._squared_l2(keys_gld[:, start:end], keys_gld)
+            distances = self._squared_l2(
+                keys_gld[:, start:end],
+                keys_gld,
+                query_norm=key_norms[:, start:end].unsqueeze(-1),
+                key_norm=key_norm_row,
+            )
             density = self._density_sum(distances)
             rows = torch.arange(end - start, device=self.device)
             self_distance = distances[:, rows, rows + start]
@@ -343,17 +368,27 @@ class DensityLimitedKVBank(nn.Module):
         old_baseline = self.density_baseline[:, :active_count].clamp_min(
             self.config.density_baseline_floor
         )
+        old_density_b = old_density.unsqueeze(1)
+        old_baseline_b = old_baseline.unsqueeze(1)
+        old_key_norm = old_keys.float().square().sum(dim=-1).unsqueeze(1)
+        cand_key_norm = candidate_keys_gnd.float().square().sum(
+            dim=-1, keepdim=True
+        )
         chunk_size = self.config.work_chunk_size
 
         for start in range(0, num_candidates, chunk_size):
             end = min(start + chunk_size, num_candidates)
-            contribution = self._density_contribution(
-                self._squared_l2(candidate_keys_gnd[:, start:end], old_keys)
+            contribution = self._density_contribution_inplace(
+                self._squared_l2(
+                    candidate_keys_gnd[:, start:end],
+                    old_keys,
+                    query_norm=cand_key_norm[:, start:end],
+                    key_norm=old_key_norm,
+                )
             )
             candidate_external[:, start:end] = contribution.sum(dim=-1)
-            candidate_score[:, start:end] = (
-                contribution / old_baseline.unsqueeze(1)
-            ).amax(dim=-1)
+            contribution.div_(old_baseline_b)
+            candidate_score[:, start:end] = contribution.amax(dim=-1)
 
         candidate_order = torch.argsort(
             candidate_score,
@@ -361,25 +396,38 @@ class DensityLimitedKVBank(nn.Module):
             descending=False,
             stable=True,
         )
+        selected_order = candidate_order[:, :max_accepted]
         ordered_keys = self._gather_rows(
             candidate_keys_gnd,
-            candidate_order[:, :max_accepted],
+            selected_order,
         ).contiguous()
+        ordered_key_norm = torch.gather(
+            cand_key_norm.squeeze(-1),
+            1,
+            selected_order,
+        ).unsqueeze(-1)
         accepted_count = 0
         best_increment = old_increment
         processed = 0
         growth_limit = self.config.density_growth_limit
+        max_eviction_budget = max(
+            active_count + max_accepted - self.config.max_entries, 0
+        )
         while processed < max_accepted:
             end = min(processed + chunk_size, max_accepted)
-            contribution = self._density_contribution(
-                self._squared_l2(ordered_keys[:, processed:end], old_keys)
+            contribution = self._density_contribution_inplace(
+                self._squared_l2(
+                    ordered_keys[:, processed:end],
+                    old_keys,
+                    query_norm=ordered_key_norm[:, processed:end],
+                    key_norm=old_key_norm,
+                )
             )
-            cumulative = old_increment.unsqueeze(1) + contribution.cumsum(dim=1)
-            violating = (
-                (old_density.unsqueeze(1) + cumulative)
-                / old_baseline.unsqueeze(1)
-                >= growth_limit
-            ).sum(dim=-1)
+            cumulative = contribution.cumsum(dim=1)
+            cumulative.add_(old_increment.unsqueeze(1))
+            torch.add(old_density_b, cumulative, out=contribution)
+            contribution.div_(old_baseline_b)
+            violating = (contribution >= growth_limit).sum(dim=-1)
             prefix_count = torch.arange(
                 processed + 1,
                 end + 1,
@@ -394,6 +442,8 @@ class DensityLimitedKVBank(nn.Module):
                 best_position = int(feasible_positions[-1, 0].item())
                 accepted_count = processed + best_position + 1
                 best_increment = cumulative[:, best_position].clone()
+            if bool((violating[:, -1] > max_eviction_budget).any()):
+                break
             old_increment = cumulative[:, -1].clone()
             processed = end
         return (
@@ -403,6 +453,94 @@ class DensityLimitedKVBank(nn.Module):
             accepted_count,
             best_increment,
         )
+
+    def _build_update_stats(
+        self,
+        *,
+        groups: int,
+        num_candidates: int,
+        num_accepted: int,
+        added_count: int,
+        evict_count: int,
+        active_count: int,
+        capacity: int,
+        growth_limit: float,
+        candidate_order: torch.Tensor,
+        ordered_target: torch.Tensor,
+        ordered_density: torch.Tensor,
+        ordered_score: torch.Tensor,
+        ordered_replacement_density: torch.Tensor,
+        ordered_evicted_density: torch.Tensor,
+        evicted_density: torch.Tensor,
+        accepted_entries: torch.Tensor,
+    ) -> DensityKVBankStats:
+        accepted_count = torch.full(
+            (groups,),
+            num_accepted,
+            device=self.device,
+            dtype=torch.int32,
+        )
+        accepted = accepted_count > 0
+        added = torch.full(
+            (groups,), added_count > 0, device=self.device, dtype=torch.bool
+        )
+        replaced = torch.full(
+            (groups,), evict_count > 0, device=self.device, dtype=torch.bool
+        )
+        rejected_full = torch.full(
+            (groups,),
+            active_count >= capacity and num_accepted == 0,
+            device=self.device,
+            dtype=torch.bool,
+        )
+        stats = DensityKVBankStats(
+            accepted=accepted,
+            added=added,
+            replaced=replaced,
+            rejected_full=rejected_full,
+            candidate_index=candidate_order,
+            target_slot=ordered_target,
+            candidate_density=ordered_density,
+            replacement_density=ordered_replacement_density,
+            evicted_density=ordered_evicted_density,
+            energy_delta=ordered_score - growth_limit,
+            accepted_count=accepted_count,
+            accepted_entry_mask=accepted_entries,
+        )
+        stats.trace_decision_group = torch.zeros_like(
+            candidate_order, dtype=torch.int32
+        )
+        stats.trace_entry_reason = torch.full_like(
+            candidate_order, 9, dtype=torch.int8
+        )
+        stats.trace_anchor_slot = torch.full_like(candidate_order, -1)
+        stats.trace_reference_density = torch.ones_like(ordered_score)
+        stats.trace_group_reason = torch.full(
+            (groups, 1), 9, device=self.device, dtype=torch.int8
+        )
+        stats.trace_group_accepted = accepted.unsqueeze(1)
+        stats.trace_group_candidate_count = torch.full(
+            (groups, 1),
+            num_candidates,
+            device=self.device,
+            dtype=torch.int32,
+        )
+        stats.trace_group_added_energy = ordered_replacement_density.sum(
+            dim=1, keepdim=True
+        )
+        stats.trace_group_removed_energy = evicted_density.sum(
+            dim=1, keepdim=True
+        )
+        stats.trace_candidate_energy_share = ordered_score
+        stats.trace_victim_energy_share = torch.full_like(
+            ordered_score, growth_limit
+        )
+        stats.trace_gate_accepted = accepted_entries
+        stats.trace_saturation_ratio = ordered_score
+        stats.bootstrap_admitted_count = accepted_count
+        stats.bootstrap_gate_mode = "insertion_density_growth"
+        stats.bootstrap_gate_limit = growth_limit
+        return stats
 
     @torch.no_grad()
     def update(self, keys: torch.Tensor, values: torch.Tensor) -> DensityKVBankStats:
@@ -415,7 +553,6 @@ class DensityLimitedKVBank(nn.Module):
         floor = self.config.density_baseline_floor
         growth_limit = self.config.density_growth_limit
         keys_gnd = keys.permute(1, 0, 2).contiguous()
-        values_gnd = values.permute(1, 0, 2).contiguous()
         groups, num_candidates, _ = keys_gnd.shape
         (
             candidate_order,
@@ -428,6 +565,53 @@ class DensityLimitedKVBank(nn.Module):
             active_count=active_count,
         )
 
+        if num_accepted == 0:
+            if active_count > 0:
+                active_density = self.density[:, :active_count].clamp_min_(0.0)
+                active_baseline = self.density_baseline[:, :active_count].clamp_min_(
+                    floor
+                )
+                old_growth = active_density / active_baseline
+                tolerance = 2.0e-4 * max(growth_limit, 1.0)
+                if bool((old_growth >= growth_limit + tolerance).any()):
+                    raise RuntimeError(
+                        "retained state exceeded its density-growth limit"
+                    )
+            ordered_density = torch.gather(candidate_external, 1, candidate_order)
+            ordered_score = torch.gather(candidate_score, 1, candidate_order)
+            ordered_target = torch.full(
+                (groups, num_candidates),
+                -1,
+                device=self.device,
+                dtype=torch.long,
+            )
+            accepted_entries = torch.zeros(
+                (groups, num_candidates),
+                device=self.device,
+                dtype=torch.bool,
+            )
+            return self._build_update_stats(
+                groups=groups,
+                num_candidates=num_candidates,
+                num_accepted=0,
+                added_count=0,
+                evict_count=0,
+                active_count=active_count,
+                capacity=capacity,
+                growth_limit=growth_limit,
+                candidate_order=candidate_order,
+                ordered_target=ordered_target,
+                ordered_density=ordered_density,
+                ordered_score=ordered_score,
+                ordered_replacement_density=torch.zeros_like(ordered_density),
+                ordered_evicted_density=torch.zeros_like(ordered_density),
+                evicted_density=torch.zeros(
+                    (groups, 0), device=self.device, dtype=torch.float32
+                ),
+                accepted_entries=accepted_entries,
+            )
+
+        values_gnd = values.permute(1, 0, 2).contiguous()
         selected_candidates = candidate_order[:, :num_accepted]
         selected_keys = self._gather_rows(
             keys_gnd, selected_candidates
@@ -438,11 +622,7 @@ class DensityLimitedKVBank(nn.Module):
         selected_external = torch.gather(
             candidate_external, 1, selected_candidates
         )
-        selected_internal = (
-            self._density_over_union(selected_keys)
-            if num_accepted > 0
-            else torch.zeros(groups, 0, device=self.device, dtype=torch.float32)
-        )
+        selected_internal = self._density_over_union(selected_keys)
         selected_density = selected_external + selected_internal
         old_proposal_density = self.density[:, :active_count] + old_increment
         proposal_keys = torch.cat(
@@ -516,6 +696,10 @@ class DensityLimitedKVBank(nn.Module):
             evicted_keys = self._gather_rows(
                 self.keys[:, :active_count], evicted_old
             ).contiguous()
+            evicted_key_norm = (
+                evicted_keys.float().square().sum(dim=-1).unsqueeze(1)
+            )
+            kept_key_norm = kept_keys.float().square().sum(dim=-1, keepdim=True)
             for start in range(0, final_count, self.config.work_chunk_size):
                 end = min(start + self.config.work_chunk_size, final_count)
                 final_density[:, start:end].sub_(
@@ -523,6 +707,8 @@ class DensityLimitedKVBank(nn.Module):
                         self._squared_l2(
                             kept_keys[:, start:end],
                             evicted_keys,
+                            query_norm=kept_key_norm[:, start:end],
+                            key_norm=evicted_key_norm,
                         )
                     )
                 )
@@ -579,36 +765,36 @@ class DensityLimitedKVBank(nn.Module):
             device=self.device,
             dtype=torch.long,
         )
-        if num_accepted > 0:
-            result_slots = torch.arange(
-                final_count, device=self.device
-            ).unsqueeze(0).expand(groups, -1)
-            selected_position = (keep_indices - active_count).clamp_min(0)
-            original_candidate = torch.gather(
-                selected_candidates,
-                1,
-                selected_position.clamp_max(num_accepted - 1),
-            )
-            group_index = torch.arange(
-                groups, device=self.device
-            ).unsqueeze(1).expand_as(keep_indices)
-            candidate_target[
-                group_index[kept_candidate],
-                original_candidate[kept_candidate],
-            ] = result_slots[kept_candidate]
+        result_slots = torch.arange(
+            final_count, device=self.device
+        ).unsqueeze(0).expand(groups, -1)
+        selected_position = (keep_indices - active_count).clamp_min(0)
+        original_candidate = torch.gather(
+            selected_candidates,
+            1,
+            selected_position.clamp_max(num_accepted - 1),
+        )
+        group_index = torch.arange(
+            groups, device=self.device
+        ).unsqueeze(1).expand_as(keep_indices)
+        candidate_target[
+            group_index[kept_candidate],
+            original_candidate[kept_candidate],
+        ] = result_slots[kept_candidate]
 
-        self.keys.zero_()
-        self.values.zero_()
-        self.density.zero_()
-        self.density_baseline.zero_()
-        self.source_index.fill_(-1)
-        self.insert_query_frame.fill_(-1)
         self.keys[:, :final_count].copy_(kept_keys)
         self.values[:, :final_count].copy_(kept_values)
         self.density[:, :final_count].copy_(final_density)
         self.density_baseline[:, :final_count].copy_(kept_baseline)
         self.source_index[:, :final_count].copy_(kept_source)
         self.insert_query_frame[:, :final_count].copy_(kept_insert)
+        if final_count < capacity:
+            self.keys[:, final_count:].zero_()
+            self.values[:, final_count:].zero_()
+            self.density[:, final_count:].zero_()
+            self.density_baseline[:, final_count:].zero_()
+            self.source_index[:, final_count:].fill_(-1)
+            self.insert_query_frame[:, final_count:].fill_(-1)
         self.counts.fill_(final_count)
 
         ordered_density = torch.gather(candidate_external, 1, candidate_order)
@@ -626,73 +812,24 @@ class DensityLimitedKVBank(nn.Module):
                 :, added_count : added_count + evict_count
             ] = evicted_density
 
-        accepted_count = torch.full(
-            (groups,),
-            num_accepted,
-            device=self.device,
-            dtype=torch.int32,
+        return self._build_update_stats(
+            groups=groups,
+            num_candidates=num_candidates,
+            num_accepted=num_accepted,
+            added_count=added_count,
+            evict_count=evict_count,
+            active_count=active_count,
+            capacity=capacity,
+            growth_limit=growth_limit,
+            candidate_order=candidate_order,
+            ordered_target=ordered_target,
+            ordered_density=ordered_density,
+            ordered_score=ordered_score,
+            ordered_replacement_density=ordered_replacement_density,
+            ordered_evicted_density=ordered_evicted_density,
+            evicted_density=evicted_density,
+            accepted_entries=accepted_entries,
         )
-        accepted = accepted_count > 0
-        added = torch.full(
-            (groups,), added_count > 0, device=self.device, dtype=torch.bool
-        )
-        replaced = torch.full(
-            (groups,), evict_count > 0, device=self.device, dtype=torch.bool
-        )
-        rejected_full = torch.full(
-            (groups,),
-            active_count >= capacity and num_accepted == 0,
-            device=self.device,
-            dtype=torch.bool,
-        )
-        stats = DensityKVBankStats(
-            accepted=accepted,
-            added=added,
-            replaced=replaced,
-            rejected_full=rejected_full,
-            candidate_index=candidate_order,
-            target_slot=ordered_target,
-            candidate_density=ordered_density,
-            replacement_density=ordered_replacement_density,
-            evicted_density=ordered_evicted_density,
-            energy_delta=ordered_score - growth_limit,
-            accepted_count=accepted_count,
-            accepted_entry_mask=accepted_entries,
-        )
-        stats.trace_decision_group = torch.zeros_like(
-            candidate_order, dtype=torch.int32
-        )
-        stats.trace_entry_reason = torch.full_like(
-            candidate_order, 9, dtype=torch.int8
-        )
-        stats.trace_anchor_slot = torch.full_like(candidate_order, -1)
-        stats.trace_reference_density = torch.ones_like(ordered_score)
-        stats.trace_group_reason = torch.full(
-            (groups, 1), 9, device=self.device, dtype=torch.int8
-        )
-        stats.trace_group_accepted = accepted.unsqueeze(1)
-        stats.trace_group_candidate_count = torch.full(
-            (groups, 1),
-            num_candidates,
-            device=self.device,
-            dtype=torch.int32,
-        )
-        stats.trace_group_added_energy = ordered_replacement_density.sum(
-            dim=1, keepdim=True
-        )
-        stats.trace_group_removed_energy = evicted_density.sum(
-            dim=1, keepdim=True
-        )
-        stats.trace_candidate_energy_share = ordered_score
-        stats.trace_victim_energy_share = torch.full_like(
-            ordered_score, growth_limit
-        )
-        stats.trace_gate_accepted = accepted_entries
-        stats.trace_saturation_ratio = ordered_score
-        stats.bootstrap_admitted_count = accepted_count
-        stats.bootstrap_gate_mode = "insertion_density_growth"
-        stats.bootstrap_gate_limit = growth_limit
-        return stats
 
     @torch.no_grad()
     def recompute_density(self) -> torch.Tensor:

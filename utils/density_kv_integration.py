@@ -188,8 +188,17 @@ def density_kv_logical_eviction_slice(
     local_end_index: int,
     sink_tokens: int,
     frame_seq_length: int,
+    physical_global_end: int | None = None,
+    physical_local_end: int | None = None,
 ) -> tuple[int, int] | None:
-    """Map newly expired logical-local history to the physical cache slice."""
+    """Map newly expired logical-local history to the physical cache slice.
+
+    ``local_end_index`` is the post-update physical cache end (used to verify
+    the retained local window leaves no gap after rolling). When
+    ``physical_global_end`` / ``physical_local_end`` are provided (e.g. from the
+    pre-roll clean ``kv_cache`` before rolling overwrites oldest frames), the
+    returned slice indexes into that physical cache buffer instead.
+    """
     local_frames = int(getattr(attn_module, "density_kv_local_window_frames", -1))
     if local_frames < 0:
         return None
@@ -208,22 +217,41 @@ def density_kv_logical_eviction_slice(
         sink_tokens,
         int(current_end) - local_frames * frame_seq_length,
     )
+    post_physical_source_start = int(current_end) - (
+        int(local_end_index) - sink_tokens
+    )
+    if source_end < post_physical_source_start:
+        raise RuntimeError(
+            "density KV logical eviction fell outside the clean physical cache: "
+            f"logical_local_start={source_end} precedes post-roll "
+            f"physical_start={post_physical_source_start}"
+        )
     if source_end <= source_start:
         return None
     if source_start % frame_seq_length or source_end % frame_seq_length:
         raise ValueError("density KV logical eviction must be frame aligned")
 
-    physical_non_sink_tokens = int(local_end_index) - sink_tokens
-    physical_source_start = int(current_end) - physical_non_sink_tokens
-    if source_start < physical_source_start or source_end > int(current_end):
+    physical_end = (
+        int(current_end) if physical_global_end is None else int(physical_global_end)
+    )
+    source_local_end = (
+        int(local_end_index)
+        if physical_local_end is None
+        else int(physical_local_end)
+    )
+    if source_local_end < sink_tokens:
+        raise ValueError("density KV physical cache ends before its sink")
+    physical_non_sink_tokens = source_local_end - sink_tokens
+    physical_source_start = physical_end - physical_non_sink_tokens
+    if source_start < physical_source_start or source_end > physical_end:
         raise RuntimeError(
             "density KV logical eviction fell outside the clean physical cache: "
             f"source=[{source_start},{source_end}), "
-            f"physical=[{physical_source_start},{current_end})"
+            f"physical=[{physical_source_start},{physical_end})"
         )
     local_start = sink_tokens + source_start - physical_source_start
     local_end = sink_tokens + source_end - physical_source_start
-    if local_start < sink_tokens or local_end > local_end_index:
+    if local_start < sink_tokens or local_end > source_local_end:
         raise RuntimeError("density KV logical eviction mapped outside cache storage")
     return int(local_start), int(local_end)
 

@@ -168,18 +168,54 @@ def attention(
             version=fa_version,
         )
     else:
-        if q_lens is not None or k_lens is not None:
+        if q_lens is not None:
             warnings.warn(
-                'Padding mask is disabled when using scaled_dot_product_attention. It can have a significant impact on performance.'
+                'Padding mask for variable q_lens is disabled when using scaled_dot_product_attention. It can have a significant impact on performance.'
             )
-        attn_mask = None
+        if window_size != (-1, -1):
+            warnings.warn(
+                'Sliding window attention is disabled when using scaled_dot_product_attention.'
+            )
 
-        q = q.transpose(1, 2).to(dtype)
-        k = k.transpose(1, 2).to(dtype)
-        v = v.transpose(1, 2).to(dtype)
+        out_dtype = q.dtype
+        half_dtypes = (torch.float16, torch.bfloat16)
+        if q.device.type == 'cuda':
+            target_dtype = out_dtype if out_dtype in half_dtypes else dtype
+        else:
+            target_dtype = out_dtype
+
+        lq, lk = q.size(1), k.size(1)
+        attn_mask = None
+        is_causal = causal
+        if k_lens is not None:
+            k_lens_t = torch.as_tensor(k_lens, device=k.device)
+            if bool((k_lens_t < lk).any().item()):
+                k_pos = torch.arange(lk, device=k.device).unsqueeze(0)
+                key_mask = (k_pos < k_lens_t.unsqueeze(1)).unsqueeze(1).unsqueeze(1)
+                if causal:
+                    q_pos = torch.arange(lq, device=k.device).unsqueeze(1)
+                    causal_mask = (k_pos <= q_pos).unsqueeze(0).unsqueeze(0)
+                    attn_mask = key_mask & causal_mask
+                    is_causal = False
+                else:
+                    attn_mask = key_mask
+
+        q = q.transpose(1, 2).to(target_dtype)
+        k = k.transpose(1, 2).to(target_dtype)
+        v = v.transpose(1, 2).to(target_dtype)
+        if q_scale is not None:
+            q = q * q_scale
+
+        sdpa_kwargs = {
+            'attn_mask': attn_mask,
+            'is_causal': is_causal,
+            'dropout_p': dropout_p,
+        }
+        if softmax_scale is not None:
+            sdpa_kwargs['scale'] = softmax_scale
 
         out = torch.nn.functional.scaled_dot_product_attention(
-            q, k, v, attn_mask=attn_mask, is_causal=causal, dropout_p=dropout_p)
+            q, k, v, **sdpa_kwargs)
 
-        out = out.transpose(1, 2).contiguous()
+        out = out.transpose(1, 2).contiguous().type(out_dtype)
         return out
