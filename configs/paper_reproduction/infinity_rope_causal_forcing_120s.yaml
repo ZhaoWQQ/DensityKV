@@ -1,0 +1,32 @@
+# LongLive-RAG Table 2 Infinity-RoPE baseline: static single prompt.
+denoising_step_list: [1000, 750, 500, 250]
+warp_denoising_step: true
+num_frame_per_block: 3
+model_name: Wan2.1-T2V-1.3B
+
+model_kwargs:
+  local_attn_size: 12  # sink1 + local11 = 12 resident frames
+  timestep_shift: 5.0
+  sink_size: 1
+  infinity_rope:
+    enabled: true
+    block_relativistic_rope: true
+    kv_flush: false
+    rope_cut: false
+    static_single_prompt: true
+    attention_budget_frames: 12
+    sink_frames: 1
+    upstream_revision: 63d7b84f043a2536ccb62d5171ed54dfadc0a721
+
+generator_ckpt: checkpoints/causal_forcing.pt
+data_path: checkpoints/moviegenbench_128_refined.txt
+output_folder: videos/causal_forcing/infinity_rope/120s
+inference_iter: -1
+skip_existing: true
+num_output_frames: 480
+use_ema: false
+seed: 0
+num_samples: 1
+save_with_index: true
+global_sink: true
+context_noise: 0

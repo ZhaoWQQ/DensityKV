@@ -1,0 +1,222 @@
+{
+  "schema_version": 1,
+  "suite_id": "densitykv_debug_table1",
+  "paper": {
+    "title": "LongLive-RAG: A General Retrieval-Augmented Framework for Long Video Generation",
+    "arxiv": "2606.02553",
+    "paper_url": "https://arxiv.org/abs/2606.02553",
+    "code_url": "https://github.com/qixinhu11/LongLive-RAG"
+  },
+  "output_root": "outputs/densitykv_debug_table1",
+  "paper_reference": "configs/paper_reproduction/longlive_rag_paper_reference.json",
+  "protocol": {
+    "prompt_file": "checkpoints/moviegenbench_128_refined.txt",
+    "expected_prompt_count": 128,
+    "seed": 0,
+    "fps": 16,
+    "vae_temporal_stride": 4,
+    "durations": [
+      {
+        "id": "30s",
+        "num_output_frames": 120,
+        "expected_pixel_frames": 477,
+        "provenance": "released_config"
+      },
+      {
+        "id": "60s",
+        "num_output_frames": 240,
+        "expected_pixel_frames": 957,
+        "provenance": "derived_from_released_30s_config"
+      },
+      {
+        "id": "120s",
+        "num_output_frames": 480,
+        "expected_pixel_frames": 1917,
+        "provenance": "derived_from_released_30s_config"
+      }
+    ],
+    "vbench_long_metrics": [
+      "subject_consistency",
+      "background_consistency",
+      "motion_smoothness",
+      "dynamic_degree",
+      "aesthetic_quality",
+      "imaging_quality"
+    ],
+    "average_rank_uses_unrounded_values": true,
+    "common_assets": [
+      "checkpoints/moviegenbench_128_refined.txt",
+      "wan_models/Wan2.1-T2V-1.3B/Wan2.1_VAE.pth",
+      "wan_models/Wan2.1-T2V-1.3B/config.json",
+      "wan_models/Wan2.1-T2V-1.3B/diffusion_pytorch_model.safetensors",
+      "wan_models/Wan2.1-T2V-1.3B/models_t5_umt5-xxl-enc-bf16.pth"
+    ]
+  },
+  "backbones": [
+    {
+      "id": "causal_forcing",
+      "label": "Causal-Forcing",
+      "status": "ready",
+      "native_template": "configs/causal_forcing_native.yaml",
+      "latentmem_template": "configs/causal_forcing_latentmem.yaml",
+      "assets": [
+        "checkpoints/causal_forcing.pt"
+      ]
+    },
+    {
+      "id": "self_forcing",
+      "label": "Self-Forcing",
+      "status": "ready",
+      "native_template": "configs/self_forcing_native.yaml",
+      "latentmem_template": "configs/self_forcing_latentmem.yaml",
+      "assets": [
+        "checkpoints/self_forcing.pt"
+      ]
+    },
+    {
+      "id": "longlive",
+      "label": "LongLive",
+      "status": "ready",
+      "native_template": "configs/longlive_native.yaml",
+      "latentmem_template": "configs/longlive_latentmem.yaml",
+      "assets": [
+        "checkpoints/longlive_base.pt",
+        "checkpoints/longlive_lora.pt"
+      ]
+    }
+  ],
+  "methods": [
+    {
+      "id": "base",
+      "label": "Base",
+      "status": "ready",
+      "adapter": "native"
+    },
+    {
+      "id": "infinity_rope",
+      "label": "Infinity-RoPE",
+      "status": "ready",
+      "adapter": "infinity_rope",
+      "upstream_url": "https://github.com/yesiltepe-hidir/infinity-rope",
+      "upstream_revision": "63d7b84f043a2536ccb62d5171ed54dfadc0a721",
+      "templates": {
+        "causal_forcing": {
+          "30s": "configs/paper_reproduction/infinity_rope_causal_forcing_30s.yaml",
+          "60s": "configs/paper_reproduction/infinity_rope_causal_forcing_60s.yaml",
+          "120s": "configs/paper_reproduction/infinity_rope_causal_forcing_120s.yaml"
+        },
+        "self_forcing": {
+          "30s": "configs/paper_reproduction/infinity_rope_self_forcing_30s.yaml",
+          "60s": "configs/paper_reproduction/infinity_rope_self_forcing_60s.yaml",
+          "120s": "configs/paper_reproduction/infinity_rope_self_forcing_120s.yaml"
+        },
+        "longlive": {
+          "30s": "configs/paper_reproduction/infinity_rope_longlive_30s.yaml",
+          "60s": "configs/paper_reproduction/infinity_rope_longlive_60s.yaml",
+          "120s": "configs/paper_reproduction/infinity_rope_longlive_120s.yaml"
+        }
+      },
+      "notes": "Static single-prompt Table 2 baseline: Block-Relativistic RoPE only; KV Flush and RoPE Cut are intentionally disabled."
+    },
+    {
+      "id": "deep_forcing",
+      "label": "Deep Forcing",
+      "status": "ready",
+      "adapter": "deep_forcing",
+      "upstream_url": "https://github.com/cvlab-kaist/DeepForcing",
+      "upstream_revision": "ea9961aa4bd5b554daeecdcf59e37c495fba9df6",
+      "templates": {
+        "causal_forcing": {
+          "30s": "configs/paper_reproduction/deep_forcing_causal_forcing_30s.yaml",
+          "60s": "configs/paper_reproduction/deep_forcing_causal_forcing_60s.yaml",
+          "120s": "configs/paper_reproduction/deep_forcing_causal_forcing_120s.yaml"
+        },
+        "self_forcing": {
+          "30s": "configs/paper_reproduction/deep_forcing_self_forcing_30s.yaml",
+          "60s": "configs/paper_reproduction/deep_forcing_self_forcing_60s.yaml",
+          "120s": "configs/paper_reproduction/deep_forcing_self_forcing_120s.yaml"
+        },
+        "longlive": {
+          "30s": "configs/paper_reproduction/deep_forcing_longlive_30s.yaml",
+          "60s": "configs/paper_reproduction/deep_forcing_longlive_60s.yaml",
+          "120s": "configs/paper_reproduction/deep_forcing_longlive_120s.yaml"
+        }
+      },
+      "reproduction_assumption": "LongLive-RAG publishes sink=1 and total attention budget=12 but not its private Deep Forcing Recent/reuse settings. This port combines that paper budget with the public Deep Forcing defaults recent_frames=4 and topc_max_reuse=7; it is not claimed to be the authors' undisclosed private configuration.",
+      "notes": "Native roped-K persistent-context path; per-layer shared-head Top-C; official_code_compat keeps the public Top-C relocation no-op."
+    },
+    {
+      "id": "longlive_rag",
+      "label": "LongLive-RAG",
+      "status": "ready",
+      "adapter": "latentmem",
+      "assets": [
+        "checkpoints/ae_latent_mem.pt"
+      ]
+    },
+    {
+      "id": "density_kv_9360",
+      "label": "DensityKV (B3 max, shared count)",
+      "status": "ready",
+      "adapter": "density_kv",
+      "density_kv": {
+        "enabled": true,
+        "capacity": 9360,
+        "local_window_frames": 5,
+        "logical_precommit": true,
+        "density_scale": 8.0,
+        "riesz_power": 2.0,
+        "riesz_eps": 1.0,
+        "density_growth_limit": 2.0,
+        "density_baseline_floor": 1E-06,
+        "work_chunk_size": 128,
+        "compute_dtype": "bfloat16",
+        "fast_impl": "auto",
+        "prefix_backend": "fused"
+      }
+    }
+  ],
+  "matrices": [
+    {
+      "id": "paper_table2",
+      "purpose": "Faithful reproduction of LongLive-RAG Table 2",
+      "backbones": [
+        "causal_forcing",
+        "self_forcing",
+        "longlive"
+      ],
+      "methods": [
+        "base",
+        "infinity_rope",
+        "deep_forcing",
+        "longlive_rag"
+      ],
+      "durations": [
+        "30s",
+        "60s",
+        "120s"
+      ],
+      "expected_jobs": 36,
+      "expected_videos": 4608
+    },
+    {
+      "id": "density_kv_main",
+      "purpose": "Budget-matched DensityKV comparison against the three paper backbones",
+      "backbones": [
+        "causal_forcing",
+        "self_forcing",
+        "longlive"
+      ],
+      "methods": [
+        "density_kv_9360"
+      ],
+      "durations": [
+        "30s",
+        "60s",
+        "120s"
+      ],
+      "expected_jobs": 9,
+      "expected_videos": 1152
+    }
+  ]
+}

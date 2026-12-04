@@ -1,0 +1,337 @@
+{
+  "schema_version": 1,
+  "source": {
+    "paper": "https://arxiv.org/pdf/2606.02553",
+    "version": "arXiv v1",
+    "note": "Values below are the rounded values printed by the paper, not locally reproduced results."
+  },
+  "causal_forcing_pp_checkpoint_provenance": {
+    "official_code_repo": "https://github.com/thu-ml/Causal-Forcing",
+    "official_code_commit": "8db419e341e5fc52542c0b2c4542728420ddfb4a",
+    "huggingface_repo": "zhuhz22/Causal-Forcing",
+    "huggingface_revision": "2f8eb8bb6eeb1238da9d13e5420d342a74d634a6",
+    "huggingface_path": "causal-forcing++/framewise-2step.pt",
+    "xet_hash": "bb5c2d5ec6b27a63d19f5d2f8f72ff1c7cb8d582a6a6e4e27d7c413210521e6b",
+    "sha256": "8f899a016dffb9539788fac82c6200e43ef6e23b6e61ec6b885bb507a760ce42",
+    "bytes": 5676220819
+  },
+  "table1_retrieval_overhead_120s": {
+    "hardware": "NVIDIA RTX A6000",
+    "rows": {
+      "latent_encoding": {
+        "ms_per_block": 3.96,
+        "total_ms": 480
+      },
+      "topk_search": {
+        "ms_per_block": 0.08,
+        "total_ms": 10
+      },
+      "total": {
+        "ms_per_block": 4.08,
+        "total_ms": 490
+      }
+    },
+    "caveat": "The paper does not disclose timing repeat count, and the printed total is not exactly derivable from the released 3-latent-frame block configuration."
+  },
+  "table2_vbench_long": {
+    "metric_order": [
+      "subject_consistency",
+      "background_consistency",
+      "motion_smoothness",
+      "dynamic_degree",
+      "aesthetic_quality",
+      "imaging_quality",
+      "average_rank"
+    ],
+    "average_rank_note": "The paper computes average rank from unrounded metric values.",
+    "30s": {
+      "self_forcing": {
+        "base": [96.21, 95.39, 98.39, 52.03, 56.69, 63.31, 3.17],
+        "infinity_rope": [97.32, 96.38, 98.59, 46.82, 56.78, 63.93, 2.0],
+        "deep_forcing": [97.04, 96.02, 98.57, 38.85, 56.44, 61.91, 3.5],
+        "longlive_rag": [97.57, 96.56, 98.76, 42.24, 57.17, 65.43, 1.33]
+      },
+      "longlive": {
+        "base": [97.35, 96.15, 98.7, 44.74, 59.38, 68.15, 2.67],
+        "infinity_rope": [97.27, 96.19, 98.68, 48.18, 58.69, 67.99, 3.17],
+        "deep_forcing": [97.52, 96.43, 98.82, 41.46, 59.0, 67.61, 2.5],
+        "longlive_rag": [97.53, 96.39, 98.77, 44.84, 59.24, 68.42, 1.67]
+      },
+      "causal_forcing": {
+        "base": [94.6, 94.68, 96.56, 73.96, 54.58, 65.53, 3.0],
+        "infinity_rope": [93.93, 94.11, 96.21, 90.83, 55.42, 68.26, 2.33],
+        "deep_forcing": [93.52, 93.86, 95.84, 84.79, 55.03, 66.07, 3.33],
+        "longlive_rag": [95.43, 94.79, 97.16, 82.29, 57.31, 70.07, 1.33]
+      }
+    },
+    "60s": {
+      "self_forcing": {
+        "base": [95.84, 95.27, 98.2, 51.72, 56.05, 62.22, 3.33],
+        "infinity_rope": [97.24, 96.24, 98.58, 46.64, 56.09, 63.28, 2.17],
+        "deep_forcing": [96.08, 95.38, 98.24, 41.44, 56.68, 60.81, 3.17],
+        "longlive_rag": [97.6, 96.51, 98.7, 44.69, 57.19, 64.97, 1.33]
+      },
+      "longlive": {
+        "base": [97.13, 95.89, 98.61, 44.56, 58.17, 67.56, 2.83],
+        "infinity_rope": [97.0, 95.85, 98.53, 53.36, 57.48, 66.94, 3.33],
+        "deep_forcing": [97.17, 96.04, 98.73, 45.13, 57.48, 67.27, 2.5],
+        "longlive_rag": [97.32, 96.08, 98.62, 49.9, 58.3, 67.79, 1.33]
+      },
+      "causal_forcing": {
+        "base": [93.52, 94.12, 95.74, 72.32, 51.24, 62.3, 3.83],
+        "infinity_rope": [93.81, 93.78, 96.09, 92.47, 54.42, 67.5, 2.5],
+        "deep_forcing": [94.27, 94.18, 96.62, 78.59, 52.12, 64.25, 2.33],
+        "longlive_rag": [94.29, 94.24, 96.48, 88.2, 54.95, 68.16, 1.33]
+      }
+    },
+    "120s": {
+      "self_forcing": {
+        "base": [96.12, 95.32, 98.27, 43.39, 55.64, 61.57, 3.33],
+        "infinity_rope": [97.15, 96.09, 98.55, 46.29, 55.11, 61.81, 2.33],
+        "deep_forcing": [96.92, 96.83, 98.97, 15.23, 52.84, 57.93, 2.83],
+        "longlive_rag": [97.64, 96.4, 98.75, 44.1, 56.3, 64.16, 1.5]
+      },
+      "longlive": {
+        "base": [96.93, 95.64, 98.58, 47.12, 57.9, 66.95, 2.5],
+        "infinity_rope": [96.81, 95.65, 98.48, 53.59, 56.73, 66.19, 3.17],
+        "deep_forcing": [97.17, 95.72, 98.57, 46.03, 56.98, 66.03, 3.0],
+        "longlive_rag": [97.22, 95.88, 98.62, 50.25, 57.57, 66.95, 1.33]
+      },
+      "causal_forcing": {
+        "base": [92.98, 94.66, 95.41, 63.79, 47.31, 58.23, 3.33],
+        "infinity_rope": [93.45, 93.56, 95.95, 93.44, 53.47, 66.81, 2.17],
+        "deep_forcing": [93.19, 94.04, 95.6, 76.45, 46.86, 61.58, 3.17],
+        "longlive_rag": [94.38, 94.08, 96.56, 90.21, 54.82, 68.23, 1.33]
+      }
+    }
+  },
+  "table3": {
+    "metric_order": [
+      "subject_consistency",
+      "background_consistency",
+      "motion_smoothness",
+      "imaging_quality"
+    ],
+    "embedding_ablation_30s_causal_forcing": {
+      "random_retrieval": [94.54, 94.32, 96.81, 68.79],
+      "avg_pool_descriptor": [94.77, 94.49, 96.76, 69.11],
+      "ae_only": [94.82, 94.49, 96.87, 69.48],
+      "ae_seq_delta": [94.76, 94.54, 97.04, 69.14],
+      "full_longlive_rag_embedding": [95.43, 94.79, 97.16, 70.07]
+    },
+    "retrieval_budget_30s_causal_forcing": {
+      "K2": [94.43, 94.28, 96.58, 69.14],
+      "K4": [94.78, 94.45, 96.85, 69.21],
+      "K6": [95.43, 94.79, 97.16, 70.07],
+      "K8": [90.56, 93.07, 96.53, 60.02]
+    },
+    "vlm_exposure_30s": {
+      "backbone_order": [
+        "causal_forcing",
+        "self_forcing",
+        "longlive"
+      ],
+      "base": [2.6, 3.5, 4.65],
+      "infinity_rope": [4.1, 4.15, 4.35],
+      "deep_forcing": [3.55, 4.35, 4.7],
+      "longlive_rag": [4.7, 4.45, 4.75],
+      "judge": "Gemini 3.1 Pro",
+      "prompt_count": 20,
+      "prompt_ids_disclosed": false
+    }
+  },
+  "table4_autoencoder_hyperparameters": {
+    "optimizer": "AdamW",
+    "sequence_length": 8,
+    "embedding_dimension": 1024,
+    "hidden_dimensions": [64, 128, 256],
+    "learning_rate": 0.0003,
+    "weight_decay": 0.0001,
+    "batch_size": 128,
+    "epochs": 400,
+    "reconstruction_weight": 1.0,
+    "temporal_delta_weight": 1.0,
+    "delta_window": 3,
+    "delta_margin": 0.85,
+    "smoothness_weight": 1.0,
+    "gradient_clip": 1.0,
+    "mixed_precision": true,
+    "checkpoint_selection": "lowest validation total loss",
+    "recency_guard": 5
+  },
+  "qualitative_cases": [
+    {
+      "figure": "Figure 1",
+      "prompt_index_1based": 66,
+      "case": "panda playing guitar",
+      "confidence": "prompt file match",
+      "notes": "Native vs RAG at 0/15/30s; figure uses K=4; backbone is not disclosed."
+    },
+    {
+      "figure": "Figure 1",
+      "prompt_index_1based": 69,
+      "case": "rabbit with glasses reading a newspaper",
+      "confidence": "prompt file match",
+      "notes": "Native vs RAG at 0/15/30s; figure uses K=4; backbone is not disclosed."
+    },
+    {
+      "figure": "Figure 4",
+      "prompt_index_1based": 3,
+      "case": "astronaut in a red knitted helmet on a salt desert",
+      "confidence": "visual match only",
+      "notes": "Self-Forcing with four methods."
+    },
+    {
+      "figure": "Figure 4",
+      "prompt_index_1based": 13,
+      "case": "cartoon kangaroo dancing disco",
+      "confidence": "visual match only",
+      "notes": "Causal-Forcing with four methods."
+    },
+    {
+      "figure": "Figure 5",
+      "prompt_index_1based": 1,
+      "case": "woman on a Tokyo street",
+      "confidence": "prompt file match",
+      "notes": "DINO pixel-space retrieval diagnostic."
+    },
+    {
+      "figure": "Figure 5",
+      "prompt_index_1based": 48,
+      "case": "Samoyed and golden retriever in a neon city",
+      "confidence": "prompt file match",
+      "notes": "DINO pixel-space retrieval diagnostic."
+    },
+    {
+      "figure": "Figure 6",
+      "prompt_index_1based": 2,
+      "case": "large animal in snow",
+      "confidence": "visual inference only",
+      "notes": "K=2/4/6/8 retrieval-budget qualitative ablation."
+    },
+    {
+      "figure": "Figure 7",
+      "prompt_index_1based": 26,
+      "case": "walking through an art museum",
+      "confidence": "visual inference only",
+      "notes": "Embedding-space qualitative ablation."
+    }
+  ],
+  "homepage_qualitative_audit": {
+    "source_url": "https://longlive-rag.github.io/",
+    "source_html_sha256": "c67b4f35b0c6521c8818da987467f8550f0ef9deeeedb3a0a6914cbdab8504e2",
+    "comparison_pair_count": 11,
+    "video_count": 22,
+    "unique_prompt_count": 11,
+    "pdf_overlap_prompt_ids_1based": [66, 69, 3],
+    "asset_suffix_indexing": "zero_based",
+    "audit_confidence": "high_filename_mapping_plus_visual_check",
+    "protocol_caveat": "The homepage does not disclose seed, sampler, checkpoint hashes, exact K, or private Infinity-RoPE/Deep Forcing settings. The 60-second local gallery uses the full-suite public alignment contract, not the homepage's private 30-second run contract."
+  },
+  "homepage_extra_qualitative_cases": [
+    {
+      "figure": "Official homepage extra",
+      "prompt_index_1based": 12,
+      "case": "woman blinking in Marrakech",
+      "confidence": "homepage asset filename plus visual check",
+      "notes": "Official homepage compares Causal-Forcing with LongLive-RAG at 30s; local focus gallery compares the same backbone at 60s and adds budget-matched DensityKV.",
+      "comparison_rows": [
+        ["paper_table2", "causal_forcing", "base"],
+        ["paper_table2", "causal_forcing", "longlive_rag"],
+        ["density_kv_main", "causal_forcing", "density_kv_9360"]
+      ]
+    },
+    {
+      "figure": "Official homepage extra",
+      "prompt_index_1based": 9,
+      "case": "young man reading on a cloud",
+      "confidence": "homepage asset filename plus visual check",
+      "notes": "Official homepage compares Deep Forcing with LongLive-RAG on Causal-Forcing at 30s; local focus gallery extends it to 60s and adds budget-matched DensityKV.",
+      "comparison_rows": [
+        ["paper_table2", "causal_forcing", "deep_forcing"],
+        ["paper_table2", "causal_forcing", "longlive_rag"],
+        ["density_kv_main", "causal_forcing", "density_kv_9360"]
+      ]
+    },
+    {
+      "figure": "Official homepage extra",
+      "prompt_index_1based": 121,
+      "case": "pink pig running through Tokyo",
+      "confidence": "homepage asset filename plus visual check",
+      "notes": "Official homepage compares Self-Forcing with LongLive-RAG at 30s; local focus gallery compares the same backbone at 60s and adds budget-matched DensityKV.",
+      "comparison_rows": [
+        ["paper_table2", "self_forcing", "base"],
+        ["paper_table2", "self_forcing", "longlive_rag"],
+        ["density_kv_main", "self_forcing", "density_kv_9360"]
+      ]
+    },
+    {
+      "figure": "Official homepage extra",
+      "prompt_index_1based": 98,
+      "case": "bald man transformed by wig and sunglasses",
+      "confidence": "homepage asset filename plus visual check",
+      "notes": "Official homepage compares Infinity-RoPE with LongLive-RAG on Self-Forcing at 30s; local focus gallery extends it to 60s and adds budget-matched DensityKV.",
+      "comparison_rows": [
+        ["paper_table2", "self_forcing", "infinity_rope"],
+        ["paper_table2", "self_forcing", "longlive_rag"],
+        ["density_kv_main", "self_forcing", "density_kv_9360"]
+      ]
+    },
+    {
+      "figure": "Official homepage extra",
+      "prompt_index_1based": 106,
+      "case": "neon-lit dark forest",
+      "confidence": "homepage asset filename plus visual check",
+      "notes": "Official homepage compares Deep Forcing with LongLive-RAG on Self-Forcing at 30s; local focus gallery extends it to 60s and adds budget-matched DensityKV.",
+      "comparison_rows": [
+        ["paper_table2", "self_forcing", "deep_forcing"],
+        ["paper_table2", "self_forcing", "longlive_rag"],
+        ["density_kv_main", "self_forcing", "density_kv_9360"]
+      ]
+    },
+    {
+      "figure": "Official homepage extra",
+      "prompt_index_1based": 10,
+      "case": "California Gold Rush town",
+      "confidence": "homepage asset filename plus visual check",
+      "notes": "Official homepage compares LongLive with LongLive-RAG at 30s; local focus gallery compares the same backbone at 60s and adds budget-matched DensityKV.",
+      "comparison_rows": [
+        ["paper_table2", "longlive", "base"],
+        ["paper_table2", "longlive", "longlive_rag"],
+        ["density_kv_main", "longlive", "density_kv_9360"]
+      ]
+    },
+    {
+      "figure": "Official homepage extra",
+      "prompt_index_1based": 5,
+      "case": "fluffy monster beside a candle",
+      "confidence": "homepage asset filename plus visual check",
+      "notes": "Official homepage compares Infinity-RoPE with LongLive-RAG on LongLive at 30s; local focus gallery extends it to 60s and adds budget-matched DensityKV.",
+      "comparison_rows": [
+        ["paper_table2", "longlive", "infinity_rope"],
+        ["paper_table2", "longlive", "longlive_rag"],
+        ["density_kv_main", "longlive", "density_kv_9360"]
+      ]
+    },
+    {
+      "figure": "Official homepage extra",
+      "prompt_index_1based": 112,
+      "case": "drone flying through a jungle",
+      "confidence": "homepage asset filename plus visual check",
+      "notes": "Official homepage compares Deep Forcing with LongLive-RAG on LongLive at 30s; local focus gallery extends it to 60s and adds budget-matched DensityKV.",
+      "comparison_rows": [
+        ["paper_table2", "longlive", "deep_forcing"],
+        ["paper_table2", "longlive", "longlive_rag"],
+        ["density_kv_main", "longlive", "density_kv_9360"]
+      ]
+    }
+  ],
+  "undisclosed_or_derived": [
+    "Infinity-RoPE and Deep Forcing configs used by LongLive-RAG were not released.",
+    "The 60s and 120s latent-frame counts are derived from the released 30s config, not explicitly released.",
+    "The VBench-Long commit and scene-cut threshold are not disclosed.",
+    "The 20 VLM prompt IDs and sampling seed are not disclosed.",
+    "Figure 1 does not disclose its backbone and uses K=4 instead of the main K=6 setting.",
+    "No multi-seed uncertainty or confidence intervals are reported."
+  ]
+}

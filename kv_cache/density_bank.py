@@ -31,6 +31,7 @@ class DensityKVBankConfig:
     work_chunk_size: int = 512
     compute_dtype: str = "bfloat16"
     fast_impl: str = "auto"  # "auto", "torch", or "triton"
+    prefix_backend: str = "reference"
 
     def __post_init__(self) -> None:
         if self.max_entries <= 0:
@@ -49,6 +50,12 @@ class DensityKVBankConfig:
             raise ValueError("compute_dtype must be bfloat16, float16, or float32")
         if self.fast_impl not in {"auto", "torch", "triton"}:
             raise ValueError("fast_impl must be auto, torch, or triton")
+        if self.prefix_backend not in {"reference", "cached", "fused"}:
+            raise ValueError("prefix_backend must be reference, cached, or fused")
+        if self.prefix_backend == "fused" and (
+            self.compute_dtype != "bfloat16" or self.riesz_power != 2.0
+        ):
+            raise ValueError("the fused prefix backend requires BF16 and p=2")
 
 
 @dataclass
@@ -336,6 +343,13 @@ class DensityLimitedKVBank(nn.Module):
                 candidate_score,
                 max_accepted,
                 old_increment,
+            )
+
+        if self.config.prefix_backend != "reference":
+            from rebuttal.performance.cached_prefix import cached_order_and_prefix
+
+            return cached_order_and_prefix(
+                self, candidate_keys_gnd, active_count=active_count
             )
 
         old_keys = self.keys[:, :active_count]

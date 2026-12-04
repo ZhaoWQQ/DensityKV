@@ -1,0 +1,30 @@
+# Table 2 reproduction assumption: paper budget 12 + public Deep Forcing defaults.
+denoising_step_list: [1000, 750, 500, 250]
+warp_denoising_step: true
+num_frame_per_block: 3
+model_name: Wan2.1-T2V-1.3B
+model_kwargs:
+  local_attn_size: 12
+  timestep_shift: 5.0
+  sink_size: 1
+  deep_forcing:
+    enabled: true
+    capacity_frames: 12
+    recent_frames: 4
+    fusion: sum
+    keep_sinks: true
+    topc_max_reuse: 7
+    rope_semantics: official_code_compat
+    upstream_revision: ea9961aa4bd5b554daeecdcf59e37c495fba9df6
+generator_ckpt: checkpoints/causal_forcing.pt
+data_path: checkpoints/moviegenbench_128_refined.txt
+output_folder: videos/causal_forcing/deep_forcing/120s
+inference_iter: -1
+skip_existing: true
+num_output_frames: 480
+use_ema: false
+seed: 0
+num_samples: 1
+save_with_index: true
+global_sink: true
+context_noise: 0

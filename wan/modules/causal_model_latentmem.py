@@ -532,6 +532,11 @@ class CausalWanSelfAttention(nn.Module):
                         self,
                         logical_k,
                         temp_v[:, logical_start:logical_end].clone(),
+                        pre_rope_keys_bthd=(
+                            temp_k[:, logical_start:logical_end]
+                            if getattr(self, "density_kv_requires_pre_rope", False)
+                            else None
+                        ),
                     )
 
             # Use roped K for attention computation

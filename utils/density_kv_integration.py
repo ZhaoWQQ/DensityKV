@@ -55,6 +55,14 @@ def attach_density_kv_banks(
     capacity = int(_cfg_get(cfg, "capacity", 8192))
     local_window_frames = int(_cfg_get(cfg, "local_window_frames", -1))
     logical_precommit = bool(_cfg_get(cfg, "logical_precommit", True))
+    experiment_policy = str(_cfg_get(cfg, "experiment_policy", "densitykv_max"))
+    pre_rope = experiment_policy in {"geometry_pre_k", "geometry_pre_kv"}
+    norm_stride = int(_cfg_get(cfg, "norm_sample_stride", 0))
+    max_stream_tokens = int(_cfg_get(cfg, "max_stream_tokens", 480 * 1560))
+    if pre_rope and (not logical_precommit or local_window_frames < 0):
+        raise ValueError("pre-RoPE experiments require a logical clean-history slice")
+    if norm_stride < 0 or max_stream_tokens <= 0:
+        raise ValueError("invalid norm stride or stream capacity")
     lineage_cfg = _cfg_get(cfg, "lineage_trace", None)
     lineage_enabled = bool(_cfg_get(lineage_cfg, "enabled", False))
     lineage_detailed = bool(_cfg_get(lineage_cfg, "detailed", False))
@@ -83,7 +91,11 @@ def attach_density_kv_banks(
         work_chunk_size=int(_cfg_get(cfg, "work_chunk_size", 128)),
         compute_dtype=str(_cfg_get(cfg, "compute_dtype", "bfloat16")),
         fast_impl=str(_cfg_get(cfg, "fast_impl", "auto")),
+        prefix_backend=str(_cfg_get(cfg, "prefix_backend", "reference")),
     )
+    if experiment_policy in {"fifo", "reservoir", "uniform", "keydiff", "source_order"}:
+        if bank_config.prefix_backend != "reference":
+            raise ValueError("simple baselines do not use the fused density prefix")
     parameter = next(model.parameters())
     attached = 0
     for layer_index, block in enumerate(getattr(model, "blocks", [])):
@@ -92,13 +104,19 @@ def attach_density_kv_banks(
             continue
         num_heads = int(getattr(attn, "num_heads"))
         head_dim = int(getattr(attn, "head_dim"))
-        bank = DensityLimitedKVBank(
+        kwargs = dict(
             groups=batch_size * num_heads,
             key_dim=head_dim,
             value_dim=head_dim,
             config=bank_config,
             device=parameter.device,
         )
+        if experiment_policy == "densitykv_max":
+            bank = DensityLimitedKVBank(**kwargs)
+        else:
+            from rebuttal.experiments.retention_policies import build_bank
+
+            bank = build_bank(experiment_policy, max_stream_tokens=max_stream_tokens, **kwargs)
         invalid_heads = [head for head in lineage_heads if head < 0 or head >= num_heads]
         if invalid_heads:
             raise ValueError(f"density KV lineage heads out of range: {invalid_heads}")
@@ -125,6 +143,9 @@ def attach_density_kv_banks(
         attn.density_kv_source_tokens_seen = 0
         attn.density_kv_pending_update = None
         attn.density_kv_logical_precommit = logical_precommit
+        attn.density_kv_requires_pre_rope = pre_rope
+        attn.density_kv_norm_sample_stride = norm_stride
+        attn.density_kv_norm_sums = None
         attn.density_kv_layer_index = layer_index
         attn.density_kv_trace_query_frame = -1
         attached += 1
@@ -151,6 +172,7 @@ def reset_density_kv_banks(model: nn.Module) -> int:
         attn.density_kv_last_attention_tokens = 0
         attn.density_kv_source_tokens_seen = 0
         attn.density_kv_pending_update = None
+        attn.density_kv_norm_sums = None
         bank = getattr(attn, "density_kv_bank")
         if hasattr(bank, "lineage_trace_events"):
             bank.lineage_trace_events.clear()
@@ -260,17 +282,19 @@ def get_density_kv_memory(
     bank = getattr(attn_module, "density_kv_bank")
     num_heads = int(getattr(attn_module, "num_heads"))
     key_dim = int(getattr(attn_module, "head_dim"))
-    stored_keys = bank.keys[:, :count]
-    stored_values = bank.values[:, :count]
+    if hasattr(bank, "attention_payload"):
+        stored_keys, stored_values = bank.attention_payload(count)
+    else:
+        stored_keys, stored_values = bank.keys[:, :count], bank.values[:, :count]
     keys = (
         stored_keys
-        .view(batch_size, num_heads, count, key_dim)
+        .reshape(batch_size, num_heads, count, key_dim)
         .permute(0, 2, 1, 3)
         .contiguous()
     )
     values = (
         stored_values
-        .view(batch_size, num_heads, count, key_dim)
+        .reshape(batch_size, num_heads, count, key_dim)
         .permute(0, 2, 1, 3)
         .contiguous()
     )
@@ -283,6 +307,8 @@ def update_density_kv_bank(
     attn_module: nn.Module,
     keys_bthd: torch.Tensor | None,
     values_bthd: torch.Tensor | None,
+    *,
+    pre_rope_keys_bthd: torch.Tensor | None = None,
 ) -> DensityKVBankStats | None:
     if (
         keys_bthd is None
@@ -305,7 +331,22 @@ def update_density_kv_bank(
         head_dim,
     )
     values_ngd = values_bthd.permute(1, 0, 2, 3).reshape_as(keys_ngd)
-    stats = bank.update(keys_ngd, values_ngd)
+    if pre_rope_keys_bthd is not None and pre_rope_keys_bthd.shape != keys_bthd.shape:
+        raise ValueError("pre- and post-RoPE slices must have the same shape")
+    pre_rope_ngd = (
+        pre_rope_keys_bthd.permute(1, 0, 2, 3).reshape_as(keys_ngd)
+        if pre_rope_keys_bthd is not None else None
+    )
+    if hasattr(bank, "update_geometry"):
+        stats = bank.update_geometry(keys_ngd, values_ngd, pre_rope_ngd)
+    else:
+        stats = bank.update(keys_ngd, values_ngd)
+    if getattr(attn_module, "density_kv_norm_sample_stride", 0):
+        from rebuttal.experiments.retention_policies import add_norm_sample
+
+        add_norm_sample(
+            attn_module, keys_ngd if pre_rope_ngd is None else pre_rope_ngd, values_ngd
+        )
     _record_density_kv_lineage(
         attn_module,
         stats,
@@ -569,3 +610,14 @@ def export_density_kv_lineage(model: nn.Module) -> dict[str, Any] | None:
         },
         "layers": layers,
     }
+
+
+def export_density_kv_norms(model: nn.Module) -> dict[str, Any] | None:
+    layers = {}
+    for layer, block in enumerate(getattr(model, "blocks", [])):
+        attn = getattr(block, "self_attn", None)
+        if getattr(attn, "density_kv_norm_sums", None) is not None:
+            from rebuttal.experiments.retention_policies import norm_report
+
+            layers[str(layer)] = norm_report(attn)
+    return {"schema_version": 1, "layers": layers} if layers else None

@@ -590,6 +590,15 @@ for i, batch_data in tqdm(enumerate(dataloader), disable=(local_rank != 0)):
                 output_path = os.path.join(config.output_folder, f'rank{rank}-{prompt[:100]}-{seed_idx}.mp4')
             write_video(output_path, video[seed_idx], fps=16)
 
+            from utils.density_kv_integration import export_density_kv_norms
+
+            norm_payload = export_density_kv_norms(pipeline.generator.model)
+            if norm_payload is not None:
+                import json
+
+                with open(output_path[:-4] + "_kv_norms.json", "w", encoding="utf-8") as handle:
+                    json.dump(norm_payload, handle, indent=2)
+
             # Save memory selection log
             if hasattr(pipeline, 'memory_indices_log') and pipeline.memory_indices_log:
                 import json

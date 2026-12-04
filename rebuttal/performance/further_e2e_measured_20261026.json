@@ -1,0 +1,68 @@
+{
+  "status": "complete",
+  "hardware": "NVIDIA A800-SXM4-80GB",
+  "provenance": "Historical internal runtime measurement, not a measurement of the debug-branch port or H20.",
+  "protocol": "Causal-Forcing prompt 12, seed 0, BF16, full 120s, 480 latent frames, 1917 decoded frames, 832x480 at 16 FPS",
+  "precision": "BF16 distance intermediates; FP32 density and contribution cache",
+  "current": {
+    "layer_updates": 4740,
+    "bank_layer_mean_ms": 8.199315545126355,
+    "bank_layer_median_ms": 7.7651519775390625,
+    "bank_layer_p95_ms": 8.765272283554078,
+    "bank_layer_max_ms": 620.1984252929688,
+    "all_30_layers_commit_mean_ms": 252.89762747438647,
+    "all_30_layers_commit_median_ms": 235.09785723686218,
+    "generation_seconds": 251.11652158701327,
+    "vae_decode_seconds": 89.17029217799427,
+    "encode_seconds": 7.325780420040246,
+    "end_to_end_seconds": 347.6147692290251,
+    "end_to_end_fps": 5.514725407817726,
+    "bank_update_seconds": 39.957825140953064,
+    "bank_fraction_generation": 0.1591206539833639,
+    "bank_fraction_end_to_end": 0.11494858296606768,
+    "gpu_peak_allocated_bytes": 24884685824,
+    "gpu_peak_reserved_bytes": 26656899072,
+    "gpu_rollout_peak_allocated_bytes": 23433658368,
+    "gpu_rollout_peak_reserved_bytes": 24222105600,
+    "cpu_peak_process_tree_rss_bytes": 33245110272,
+    "warmup_seconds_separate": 66.76248818199383
+  },
+  "previous": {
+    "bank_layer_mean_ms": 9.490800017545999,
+    "all_30_layers_commit_mean_ms": 291.26555249057236,
+    "generation_seconds": 255.67276821896667,
+    "end_to_end_seconds": 350.70965830096975
+  },
+  "native_layer_mean_ms": 7.7653271125157675,
+  "replay_mean_ms": 7.27171891148885,
+  "established_bank_excluding_first_20_updates_per_layer": {
+    "count": 4140,
+    "mean_ms": 8.004885478641675,
+    "median_ms": 7.748208045959473,
+    "max_ms": 620.1984252929688
+  },
+  "selected_options": {
+    "candidate_order": "max_normalized",
+    "geometry": "post_rope_k",
+    "prefix_options": {"block": 128, "num_warps": 4},
+    "extra_checkpoints": true,
+    "scoring_chunk_size": 4680,
+    "skip_infeasible_prefix": true,
+    "checkpoint_tiles": 1,
+    "skip_unused_ordered_keys": true,
+    "lazy_values": true,
+    "candidate_pipeline": {"backend": "fused_gemm", "block_m": 32, "block_n": 64, "num_warps": 4},
+    "fuse_stats": true,
+    "public_defaults_changed": false
+  },
+  "checks": {
+    "initial_noise_equal": true,
+    "full_latents_bitwise_equal": true,
+    "engine_source_unchanged": true,
+    "all_30_replay_states_and_stats_equal": true,
+    "cpu_protocol_tests_passed": 7
+  },
+  "bank_layer_reduction_vs_previous_percent": 13.607751401694568,
+  "end_to_end_overhead_vs_native_percent": 22.28833318104457,
+  "scope": "One paired full-video case. Replay, whole-rollout mean, and established-bank subset are distinct measurements. The whole-rollout bank mean is still above the native transformer-layer forward."
+}
