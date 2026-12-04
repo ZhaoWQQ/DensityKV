@@ -495,13 +495,46 @@ class CausalWanSelfAttention(nn.Module):
                 and bool(getattr(self, "density_kv_logical_precommit", True))
                 and not is_recompute
             ):
-                logical_slice = density_kv_logical_eviction_slice(
-                    self,
-                    current_end=int(current_end),
-                    local_end_index=int(local_end_index),
-                    sink_tokens=int(sink_tokens),
-                    frame_seq_length=int(frame_seqlen),
+                prev_global_end = int(kv_cache["global_end_index"].item())
+                prev_local_end = int(kv_cache["local_end_index"].item())
+                local_frames = int(
+                    getattr(self, "density_kv_local_window_frames", -1)
                 )
+                logical_source_end = (
+                    max(
+                        int(sink_tokens),
+                        int(current_end) - local_frames * int(frame_seqlen),
+                    )
+                    if local_frames >= 0
+                    else int(sink_tokens)
+                )
+                use_preroll_cache = (
+                    local_frames >= 0
+                    and logical_source_end <= prev_global_end
+                    and prev_local_end >= int(sink_tokens)
+                )
+                if use_preroll_cache:
+                    logical_source_k = kv_cache["k"]
+                    logical_source_v = kv_cache["v"]
+                    logical_slice = density_kv_logical_eviction_slice(
+                        self,
+                        current_end=int(current_end),
+                        local_end_index=int(local_end_index),
+                        sink_tokens=int(sink_tokens),
+                        frame_seq_length=int(frame_seqlen),
+                        physical_global_end=prev_global_end,
+                        physical_local_end=prev_local_end,
+                    )
+                else:
+                    logical_source_k = temp_k
+                    logical_source_v = temp_v
+                    logical_slice = density_kv_logical_eviction_slice(
+                        self,
+                        current_end=int(current_end),
+                        local_end_index=int(local_end_index),
+                        sink_tokens=int(sink_tokens),
+                        frame_seq_length=int(frame_seqlen),
+                    )
                 if logical_slice is not None:
                     if getattr(self, "density_kv_pending_update", None) is not None:
                         raise RuntimeError(
@@ -517,7 +550,7 @@ class CausalWanSelfAttention(nn.Module):
                     logical_grid_sizes = grid_sizes.clone()
                     logical_grid_sizes[:, 0] = logical_frames
                     logical_k = block_relativistic_rope(
-                        temp_k[:, logical_start:logical_end],
+                        logical_source_k[:, logical_start:logical_end],
                         logical_grid_sizes,
                         freqs,
                         relative_frame_indices=density_kv_eviction_rope_indices(
@@ -525,13 +558,13 @@ class CausalWanSelfAttention(nn.Module):
                             num_evicted_frames=logical_frames,
                             sink_tokens=sink_tokens,
                             frame_seq_length=frame_seqlen,
-                            device=temp_k.device,
+                            device=logical_source_k.device,
                         ),
-                    ).type_as(temp_v)
+                    ).type_as(logical_source_v)
                     update_density_kv_bank(
                         self,
                         logical_k,
-                        temp_v[:, logical_start:logical_end].clone(),
+                        logical_source_v[:, logical_start:logical_end].clone(),
                     )
 
             # Use roped K for attention computation
