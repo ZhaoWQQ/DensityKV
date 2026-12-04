@@ -1,0 +1,12 @@
+{
+  "name": "b3_max_bf16_combined_v1",
+  "status": "selected_for_local_performance_work",
+  "candidate_order": "max_normalized",
+  "distance_precision": "bfloat16_with_intermediate_rounding",
+  "density_and_score_precision": "float32",
+  "bounded_prefix_scan": true,
+  "distance_fusion": {"block": 2048, "num_warps": 4},
+  "riesz_fusion": {"block": 1024, "num_warps": 4},
+  "normalized_max_fusion": {"method": "row", "num_warps": 4},
+  "public_default_changed": false
+}

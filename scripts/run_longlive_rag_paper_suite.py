@@ -35,6 +35,8 @@ INFERENCE_SOURCE_PATHS = (
     "kv_cache",
     "pipeline",
     "rebuttal",
+    "rebuttal/performance/further_e2e_measured_20261026.json",
+    "rebuttal/performance/selected_b3_profile.json",
     "utils",
     "wan",
 )
@@ -608,7 +610,7 @@ def inference_source_fingerprint(repo_root: Path) -> dict[str, Any]:
         total_bytes += len(data)
     return {
         "paths": list(INFERENCE_SOURCE_PATHS),
-        "python_files": len(files),
+        "python_files": sum(path.suffix == ".py" for path in files),
         "bytes": total_bytes,
         "sha256": digest.hexdigest(),
     }
@@ -1210,6 +1212,9 @@ def main() -> int:
     parser.add_argument("--method", action="append", default=[])
     parser.add_argument("--duration", action="append", default=[])
     parser.add_argument("--output-root", type=Path)
+    parser.add_argument("--densitykv-backend", choices=(
+        "reference", "cached", "fused", "archived_cached", "measured_b3",
+    ))
     parser.add_argument("--skip-unready", action="store_true")
     parser.add_argument("--require-assets", action="store_true")
     parser.add_argument("--gpus", default="")
@@ -1226,6 +1231,10 @@ def main() -> int:
     if not manifest_path.is_absolute():
         manifest_path = repo_root / manifest_path
     manifest = read_json(manifest_path)
+    if args.densitykv_backend:
+        for method in manifest["methods"]:
+            if method["adapter"] == "density_kv":
+                method["density_kv"]["prefix_backend"] = args.densitykv_backend
     manifest_errors = validate_manifest(manifest)
     if manifest_errors:
         print(json.dumps({"manifest_errors": manifest_errors}, indent=2))

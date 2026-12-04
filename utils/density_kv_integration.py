@@ -23,10 +23,14 @@ def density_kv_config_enabled(cfg: Any) -> bool:
 
 
 def density_kv_enabled(attn_module: nn.Module) -> bool:
-    return bool(getattr(attn_module, "density_kv_enabled", False)) and isinstance(
-        getattr(attn_module, "density_kv_bank", None),
-        DensityLimitedKVBank,
-    )
+    if not getattr(attn_module, "density_kv_enabled", False):
+        return False
+    bank = getattr(attn_module, "density_kv_bank", None)
+    if getattr(attn_module, "density_kv_archived_backend", False):
+        from rebuttal.performance.archived_bank.density_bank import DensityLimitedKVBank as ArchivedBank
+
+        return isinstance(bank, ArchivedBank)
+    return isinstance(bank, DensityLimitedKVBank)
 
 
 def density_kv_eviction_rope_indices(
@@ -93,6 +97,23 @@ def attach_density_kv_banks(
         fast_impl=str(_cfg_get(cfg, "fast_impl", "auto")),
         prefix_backend=str(_cfg_get(cfg, "prefix_backend", "reference")),
     )
+    archived_backend = bank_config.prefix_backend in {"archived_cached", "measured_b3"}
+    within_block = experiment_policy == "within_block_competition"
+    b3_options = {
+        "candidate_order": str(_cfg_get(cfg, "b3_candidate_order", "max_normalized")),
+        "baseline_mode": str(_cfg_get(cfg, "b3_baseline_mode", "frozen")),
+        "victim_policy": str(_cfg_get(cfg, "b3_victim_policy", "mandatory_densest")),
+        "headwise_count": bool(_cfg_get(cfg, "b3_headwise_admission_count", False)),
+    }
+    if not archived_backend and (
+        within_block or tuple(b3_options.values()) != (
+            "max_normalized", "frozen", "mandatory_densest", False,
+        )
+    ):
+        raise ValueError("B3 policy controls and B4 within-block competition require an archived backend")
+    variable_head_lengths = b3_options["headwise_count"] or within_block
+    if variable_head_lengths and lineage_enabled:
+        raise ValueError("lineage tracing is not supported with variable per-head counts")
     if experiment_policy in {"fifo", "reservoir", "uniform", "keydiff", "source_order"}:
         if bank_config.prefix_backend != "reference":
             raise ValueError("simple baselines do not use the fused density prefix")
@@ -111,7 +132,11 @@ def attach_density_kv_banks(
             config=bank_config,
             device=parameter.device,
         )
-        if experiment_policy == "densitykv_max":
+        if archived_backend:
+            from rebuttal.performance.archived_runtime import build_archived_bank
+
+            bank = build_archived_bank(experiment_policy, **kwargs, **b3_options)
+        elif experiment_policy == "densitykv_max":
             bank = DensityLimitedKVBank(**kwargs)
         else:
             from rebuttal.experiments.retention_policies import build_bank
@@ -131,6 +156,8 @@ def attach_density_kv_banks(
         bank.lineage_layer_index = layer_index
         bank.lineage_frame_seq_length = lineage_frame_seq_length
         attn.density_kv_bank = bank
+        attn.density_kv_archived_backend = archived_backend
+        attn.density_kv_variable_head_lengths = variable_head_lengths
         attn.density_kv_enabled = True
         attn.density_kv_batch_size = int(batch_size)
         attn.density_kv_active_count = 0
@@ -300,6 +327,31 @@ def get_density_kv_memory(
     )
     counts = bank.counts.view(batch_size, num_heads).long()
     return keys, values, counts
+
+
+def pack_density_kv_attention_by_head(
+    keys: torch.Tensor,
+    values: torch.Tensor,
+    counts: torch.Tensor,
+    *,
+    sink_tokens: int,
+    memory_tokens: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Compact sink, valid history and local tokens for each independent head."""
+    batch, total, heads, dim = keys.shape
+    local_tokens = total - sink_tokens - memory_tokens
+    positions = torch.arange(total, device=keys.device).view(1, 1, -1)
+    memory_end = sink_tokens + counts.unsqueeze(-1)
+    indices = torch.where(
+        positions < memory_end, positions,
+        sink_tokens + memory_tokens + positions - memory_end,
+    ).clamp_max_(total - 1)
+    indices = indices.unsqueeze(-1).expand(batch, heads, total, dim)
+
+    def pack(x):
+        return x.transpose(1, 2).gather(2, indices).reshape(batch * heads, total, 1, dim)
+
+    return pack(keys), pack(values), (memory_end + local_tokens).flatten().int()
 
 
 @torch.no_grad()

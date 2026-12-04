@@ -229,10 +229,12 @@ if density_kv_config_enabled(density_kv_cfg):
         growth_limit = float(
             getattr(density_kv_cfg, "density_growth_limit", 2.0)
         )
+        policy = getattr(density_kv_cfg, "experiment_policy", "densitykv_max")
+        backend = getattr(density_kv_cfg, "prefix_backend", "reference")
         print(
             f"[density-kv] attached {attached} per-layer banks; "
             f"capacity={capacity} entries/head; "
-            f"growth_limit={growth_limit:g}; geometry=post-RoPE K; "
+            f"growth_limit={growth_limit:g}; policy={policy}; backend={backend}; "
             f"local={local_policy}; logical_precommit={logical_precommit}"
         )
 

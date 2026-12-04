@@ -50,9 +50,9 @@ class DensityKVBankConfig:
             raise ValueError("compute_dtype must be bfloat16, float16, or float32")
         if self.fast_impl not in {"auto", "torch", "triton"}:
             raise ValueError("fast_impl must be auto, torch, or triton")
-        if self.prefix_backend not in {"reference", "cached", "fused"}:
-            raise ValueError("prefix_backend must be reference, cached, or fused")
-        if self.prefix_backend == "fused" and (
+        if self.prefix_backend not in {"reference", "cached", "fused", "archived_cached", "measured_b3"}:
+            raise ValueError(f"unknown density prefix backend: {self.prefix_backend}")
+        if self.prefix_backend in {"fused", "measured_b3"} and (
             self.compute_dtype != "bfloat16" or self.riesz_power != 2.0
         ):
             raise ValueError("the fused prefix backend requires BF16 and p=2")
@@ -114,6 +114,8 @@ class DensityLimitedKVBank(nn.Module):
         device: torch.device | str | None = None,
     ) -> None:
         super().__init__()
+        if config is not None and config.prefix_backend in {"archived_cached", "measured_b3"}:
+            raise ValueError("use the archived bank factory for this backend")
         if groups <= 0 or key_dim <= 0 or value_dim <= 0:
             raise ValueError("groups, key_dim, and value_dim must be positive")
         self.config = config or DensityKVBankConfig()

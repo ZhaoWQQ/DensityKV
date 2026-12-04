@@ -12,7 +12,7 @@ GEOMETRIES = {
 SIMPLE_POLICIES = {"fifo", "reservoir", "uniform", "keydiff", "source_order"}
 
 
-class GeometryBank(DensityLimitedKVBank):
+class GeometryPayload:
     """Store descriptors separately from a packed exact post-RoPE K/V pair."""
 
     def __init__(self, *, key_dim, value_dim, use_pre_rope, use_values, **kwargs):
@@ -36,6 +36,10 @@ class GeometryBank(DensityLimitedKVBank):
 
     def attention_payload(self, count):
         return self.values[:, :count].split(self.attention_dim, dim=-1)
+
+
+class GeometryBank(GeometryPayload, DensityLimitedKVBank):
+    pass
 
 
 def build_bank(policy, *, max_stream_tokens, **kwargs):

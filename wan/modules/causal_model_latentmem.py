@@ -1,6 +1,6 @@
 # Adopted from https://github.com/guandeh17/Self-Forcing
 # SPDX-License-Identifier: CC-BY-NC-SA-4.0
-from wan.modules.attention import attention
+from wan.modules.attention import attention, flash_attention
 from wan.modules.model import (
     WanRMSNorm,
     rope_apply,
@@ -23,6 +23,7 @@ from utils.density_kv_integration import (
     density_kv_eviction_rope_indices,
     density_kv_enabled,
     get_density_kv_memory,
+    pack_density_kv_attention_by_head,
     stage_density_kv_bank_update,
     update_density_kv_bank,
 )
@@ -651,9 +652,14 @@ class CausalWanSelfAttention(nn.Module):
                     ).type_as(v)
                 )
 
+                variable_memory = density_memory is not None and getattr(
+                    self, "density_kv_variable_head_lengths", False
+                )
                 if bool(
                     getattr(self, "temporal_attention_trace_enabled", False)
                 ):
+                    if variable_memory:
+                        raise ValueError("attention tracing requires shared density bank lengths")
                     local_tokens = max(
                         0,
                         local_end_index - local_start_for_window,
@@ -686,11 +692,16 @@ class CausalWanSelfAttention(nn.Module):
                         clean_cache_commit=bool(clean_cache_commit),
                     )
 
-                x = attention(
-                    roped_query,
-                    k_cat,
-                    v_cat,
-                )
+                if variable_memory:
+                    packed_k, packed_v, lengths = pack_density_kv_attention_by_head(
+                        k_cat, v_cat, density_memory[2], sink_tokens=sink_tokens,
+                        memory_tokens=density_memory_tokens,
+                    )
+                    packed_q = roped_query.transpose(1, 2).reshape(b * n, -1, 1, d)
+                    x = flash_attention(packed_q, packed_k, packed_v, k_lens=lengths)
+                    x = x.reshape(b, n, -1, d).transpose(1, 2).contiguous()
+                else:
+                    x = attention(roped_query, k_cat, v_cat)
             else:
                 window_start = max(0, local_end_index - self.max_attention_size)
                 roped_query = (
